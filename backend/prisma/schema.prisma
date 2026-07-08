@@ -1,0 +1,158 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum ContractStatus {
+  CREATED    // contrato criado, aguardando depósito
+  FUNDED     // USDC depositado e travado no escrow (on-chain)
+  APPROVED   // contratante aprovou a entrega (liberação disparada on-chain)
+  COMPLETED  // payout PIX confirmado, contrato encerrado
+  DISPUTED   // em disputa (reservado para fluxo futuro)
+  REFUNDED   // valor devolvido ao contratante
+}
+
+enum AccountType {
+  CLIENT      // conta representando o contratante
+  ESCROW      // conta interna que espelha o saldo travado no smart contract
+  FREELANCER  // conta representando o freelancer
+  PLATFORM    // conta da plataforma (taxas, ajustes)
+}
+
+enum TransactionType {
+  DEPOSIT     // USDC depositado no escrow
+  CONVERSION  // conversão USDC -> BRL
+  PAYOUT      // envio do PIX ao freelancer
+  REFUND      // devolução ao contratante
+}
+
+enum TransactionStatus {
+  PENDING     // aguardando processamento na fila
+  PROCESSING  // job em execução (chamada ao provider, etc.)
+  COMPLETED   // efeito colateral confirmado (payout feito, saldo movido)
+  FAILED      // falhou após retries; requer intervenção
+}
+
+enum EntryDirection {
+  DEBIT
+  CREDIT
+}
+
+enum WebhookStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+// ---------------------------------------------------------------------------
+// Modelos
+// ---------------------------------------------------------------------------
+
+model Contract {
+  id               String         @id @default(uuid())
+  onChainAddress   String?        @unique // PDA do contrato no programa Anchor
+  clientWallet     String
+  freelancerWallet String
+  amountUsdc       Decimal        @db.Decimal(20, 6)
+  amountBrl        Decimal?       @db.Decimal(20, 2) // preenchido após a conversão
+  status           ContractStatus @default(CREATED)
+  deadline         DateTime
+
+  transactions Transaction[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clientWallet])
+  @@index([freelancerWallet])
+  @@index([status])
+}
+
+// Conta interna do ledger. Uma por (tipo + dono + moeda).
+// O saldo NUNCA é armazenado diretamente aqui: é sempre a soma
+// das LedgerEntry associadas. Isso evita updates concorrentes
+// pisarem um no outro e facilita auditoria (replay das entries).
+model Account {
+  id       String      @id @default(uuid())
+  type     AccountType
+  ownerRef String // wallet address (CLIENT/FREELANCER) ou identificador interno (ESCROW/PLATFORM)
+  currency String      @default("BRL")
+
+  entries LedgerEntry[]
+
+  createdAt DateTime @default(now())
+
+  @@unique([type, ownerRef, currency])
+}
+
+// Representa uma operação de negócio (depósito, conversão, payout, reembolso).
+// idempotencyKey é a garantia central de que o mesmo evento (on-chain ou
+// reprocessado pela fila) nunca gera dois efeitos financeiros.
+model Transaction {
+  id             String             @id @default(uuid())
+  idempotencyKey String             @unique
+  contractId     String
+  contract       Contract           @relation(fields: [contractId], references: [id])
+  type           TransactionType
+  status         TransactionStatus  @default(PENDING)
+  amount         Decimal            @db.Decimal(20, 6)
+  currency       String
+  metadata       Json? // payload bruto do evento on-chain, resposta do provider PIX, etc.
+
+  entries  LedgerEntry[]
+  webhooks WebhookLog[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([contractId])
+  @@index([status])
+}
+
+// Cada Transaction gera no mínimo duas entradas (débito em uma conta,
+// crédito em outra), garantindo que a soma de todas as entries de
+// qualquer conta seja sempre o saldo real e auditável dessa conta.
+model LedgerEntry {
+  id            String         @id @default(uuid())
+  transactionId String
+  transaction   Transaction    @relation(fields: [transactionId], references: [id])
+  accountId     String
+  account       Account        @relation(fields: [accountId], references: [id])
+  direction     EntryDirection
+  amount        Decimal        @db.Decimal(20, 6)
+  currency      String
+
+  createdAt DateTime @default(now())
+
+  @@index([accountId])
+  @@index([transactionId])
+}
+
+// Log de cada tentativa de notificação assinada (HMAC) enviada a um
+// parceiro/freelancer. Guardar o payload e a assinatura permite auditar
+// e reenviar em caso de falha, sem recriar a transação original.
+model WebhookLog {
+  id            String        @id @default(uuid())
+  transactionId String
+  transaction   Transaction   @relation(fields: [transactionId], references: [id])
+  url           String
+  payload       Json
+  signature     String
+  status        WebhookStatus @default(PENDING)
+  attempts      Int           @default(0)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([transactionId])
+  @@index([status])
+}
