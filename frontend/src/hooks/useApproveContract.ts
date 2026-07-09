@@ -1,0 +1,19 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { api } from '../lib/api';
+import type { Contract } from '../lib/contracts';
+
+export function useApproveContract(contractId: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async () => {
+      const response = await api.post<Contract>(`/contracts/${contractId}/approve`);
+      return response.data;
+    },
+    onSuccess: (contract) => {
+      queryClient.setQueryData(['contracts', contract.id], contract);
+      void queryClient.invalidateQueries({ queryKey: ['contracts'] });
+      void queryClient.invalidateQueries({ queryKey: ['contracts', contract.id] });
+    },
+  });
+}
