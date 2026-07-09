@@ -4,8 +4,9 @@
 // Get a free hosted Postgres database in seconds: `npx create-db`
 
 generator client {
-  provider = "prisma-client"
-  output   = "../generated/prisma"
+  provider     = "prisma-client"
+  output       = "../generated/prisma"
+  moduleFormat = "cjs"
 }
 
 datasource db {
@@ -13,15 +14,19 @@ datasource db {
 }
 
 enum ContractStatus {
+  AWAITING_DEPOSIT
   CREATED    // contrato criado, aguardando depósito
   FUNDED     // USDC depositado e travado no escrow (on-chain)
   APPROVED   // contratante aprovou a entrega (liberação disparada on-chain)
+  PAID
   COMPLETED  // payout PIX confirmado, contrato encerrado
   DISPUTED   // em disputa (reservado para fluxo futuro)
   REFUNDED   // valor devolvido ao contratante
 }
 
 enum AccountType {
+  ASSET
+  LIABILITY
   CLIENT      // conta representando o contratante
   ESCROW      // conta interna que espelha o saldo travado no smart contract
   FREELANCER  // conta representando o freelancer
@@ -29,6 +34,13 @@ enum AccountType {
 }
 
 enum TransactionType {
+  CONTRACT_CREATED
+  DEPOSIT_CONFIRMED
+  RELEASE_APPROVED
+  USDC_TO_BRL_CONVERSION
+  PIX_PAYOUT_CREATED
+  PIX_PAYOUT_PAID
+  WEBHOOK_SENT
   DEPOSIT     // USDC depositado no escrow
   CONVERSION  // conversão USDC -> BRL
   PAYOUT      // envio do PIX ao freelancer
@@ -60,11 +72,13 @@ enum WebhookStatus {
 model Contract {
   id               String         @id @default(uuid())
   onChainAddress   String?        @unique // PDA do contrato no programa Anchor
-  clientWallet     String
+  contractorName   String
+  freelancerName   String
   freelancerWallet String
   amountUsdc       Decimal        @db.Decimal(20, 6)
+  fxRate           Decimal?       @db.Decimal(20, 6)
   amountBrl        Decimal?       @db.Decimal(20, 2) // preenchido após a conversão
-  status           ContractStatus @default(CREATED)
+  status           ContractStatus @default(AWAITING_DEPOSIT)
   deadline         DateTime
 
   transactions Transaction[]
@@ -72,7 +86,7 @@ model Contract {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([clientWallet])
+  @@index([contractorName])
   @@index([freelancerWallet])
   @@index([status])
 }
@@ -155,4 +169,34 @@ model WebhookLog {
 
   @@index([transactionId])
   @@index([status])
+}
+
+model WebhookReceived {
+  id              String   @id @default(uuid())
+  event           String
+  contractId      String?
+  payload         Json
+  signature       String
+  timestampHeader String
+
+  createdAt DateTime @default(now())
+
+  @@index([event])
+  @@index([contractId])
+}
+
+model OnchainEvent {
+  id          String    @id @default(uuid())
+  signature   String
+  programId   String
+  eventType   String
+  contractId  String
+  slot        BigInt
+  payload     Json
+  processedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@unique([signature, eventType])
+  @@index([contractId])
+  @@index([processedAt])
 }
