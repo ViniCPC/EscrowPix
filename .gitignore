@@ -39,6 +39,8 @@ yarn-error.log*
 
 # Runtime and temp files
 .cache/
+.vite/
+**/.vite/
 .temp/
 .tmp/
 tmp/
