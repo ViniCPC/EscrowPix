@@ -1,11 +1,20 @@
 import { Body, Controller, Get, Headers, Post, Query } from '@nestjs/common';
+import { ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { WebhookService } from './webhook.service';
 import type { WebhookJsonObject } from './webhook.service';
 
+@ApiTags('webhooks')
 @Controller('webhook-receiver')
 export class WebhookReceiverController {
   constructor(private readonly webhookService: WebhookService) {}
 
+  @ApiOperation({
+    summary: 'List received signed webhooks',
+  })
+  @ApiQuery({
+    name: 'contractId',
+    required: false,
+  })
   @Get('events')
   listEvents(@Query('contractId') contractId?: string) {
     return this.webhookService.listReceivedWebhooks({
@@ -13,6 +22,9 @@ export class WebhookReceiverController {
     });
   }
 
+  @ApiOperation({
+    summary: 'Receive and validate a signed webhook',
+  })
   @Post()
   receive(
     @Body() payload: WebhookJsonObject,

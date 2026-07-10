@@ -2,6 +2,8 @@ import { RefreshCw } from 'lucide-react';
 import { ApproveButton } from '../components/contract/ApproveButton';
 import { ContractHeader } from '../components/contract/ContractHeader';
 import { ContractTimeline } from '../components/contract/ContractTimeline';
+import { LedgerPanel } from '../components/contract/LedgerPanel';
+import { MockDepositButton } from '../components/contract/MockDepositButton';
 import { Card, Spinner } from '../components/ui';
 import { DepositButton } from '../components/wallet/DepositButton';
 import { WebhookFeed } from '../components/webhook/WebhookFeed';
@@ -71,12 +73,18 @@ export function ContractDetailPage({ contractId }: ContractDetailPageProps) {
             Acoes
           </h2>
           <Card className="space-y-5">
-            <DepositButton contract={contract} disabled={!canDeposit} />
+            <MockDepositButton contractId={contract.id} disabled={!canDeposit} />
             {!canDeposit ? (
               <p className="text-sm text-muted">
-                O deposito on-chain fica disponivel antes do contrato ser FUNDED.
+                O deposito demo fica disponivel antes do contrato ser FUNDED.
               </p>
             ) : null}
+            <div className="border-t border-border pt-5">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">
+                Web3 experimental
+              </p>
+              <DepositButton contract={contract} disabled={!canDeposit} />
+            </div>
             <div className="border-t border-border pt-5">
               <ApproveButton contractId={contract.id} disabled={!canApprove} />
               {!canApprove ? (
@@ -88,6 +96,13 @@ export function ContractDetailPage({ contractId }: ContractDetailPageProps) {
           </Card>
         </aside>
       </div>
+
+      <section className="space-y-4">
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">
+          Ledger
+        </h2>
+        <LedgerPanel transactions={contract.transactions} />
+      </section>
 
       <section className="space-y-4">
         <h2 className="text-sm font-semibold uppercase tracking-wide text-muted">

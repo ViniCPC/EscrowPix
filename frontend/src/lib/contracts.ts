@@ -17,6 +17,23 @@ export interface ContractTransaction {
   metadata?: unknown;
   createdAt: string;
   updatedAt: string;
+  entries?: LedgerEntry[];
+}
+
+export interface LedgerEntry {
+  id: string;
+  account: LedgerAccount;
+  direction: 'DEBIT' | 'CREDIT' | string;
+  amount: string;
+  currency: string;
+  createdAt: string;
+}
+
+export interface LedgerAccount {
+  id: string;
+  type: string;
+  ownerRef: string;
+  currency: string;
 }
 
 export interface Contract {
